@@ -1,0 +1,1275 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>CityTrack — Live City Bus Tracking System</title>
+  <!-- Load Tailwind CSS for clean, responsive modern styling -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- Load Inter font for crisp transit UI typography -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          fontFamily: {
+            sans: ['Inter', 'system-ui', 'sans-serif'],
+          },
+          colors: {
+            transit: {
+              50: '#eff6ff',
+              100: '#dbeafe',
+              500: '#3b82f6',
+              600: '#2563eb',
+              700: '#1d4ed8',
+              900: '#0f172a',
+            }
+          }
+        }
+      }
+    }
+  </script>
+
+  <!-- Custom CSS (easy to later move into style.css if you split the project) -->
+  <style>
+    html {
+      scroll-behavior: smooth;
+    }
+
+    body {
+      font-family: 'Inter', system-ui, -apple-system, sans-serif;
+      background-color: #f8fafc;
+      color: #0f172a;
+    }
+
+    /* Pulsing live GPS indicator */
+    @keyframes pulse-ring {
+      0% { transform: scale(0.8); opacity: 0.85; }
+      70% { transform: scale(1.9); opacity: 0; }
+      100% { transform: scale(1.9); opacity: 0; }
+    }
+    .gps-pulse::before {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border-radius: 9999px;
+      background-color: #22c55e;
+      animation: pulse-ring 1.8s cubic-bezier(0.215, 0.61, 0.355, 1) infinite;
+    }
+
+    /* Smooth bus marker transitions on SVG map */
+    .bus-marker {
+      cursor: pointer;
+      transition: transform 0.2s ease, filter 0.2s ease;
+    }
+    .bus-marker:hover {
+      filter: drop-shadow(0 6px 12px rgba(15, 23, 42, 0.32));
+    }
+    .bus-marker.selected .bus-halo {
+      opacity: 0.35;
+      transform: scale(1.2);
+    }
+
+    /* Subtle custom scrollbar for route/bus lists */
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #f1f5f9;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #cbd5e1;
+      border-radius: 9999px;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb:hover {
+      background: #94a3b8;
+    }
+
+    /* Active nav highlight */
+    .route-card-active {
+      border-color: #2563eb;
+      background-color: #eff6ff;
+      box-shadow: 0 4px 14px -4px rgba(37, 99, 235, 0.2);
+    }
+  </style>
+</head>
+<body class="antialiased min-h-screen flex flex-col">
+
+  <!-- ===================================================================== -->
+  <!-- 1. NAVIGATION HEADER                                                  -->
+  <!-- ===================================================================== -->
+  <header class="sticky top-0 z-40 bg-slate-900/95 backdrop-blur-md text-white border-b border-slate-800 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex items-center justify-between h-16">
+        <!-- Brand Logo -->
+        <a href="#home" class="flex items-center gap-3 group">
+          <div class="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center shadow-lg shadow-blue-600/30 group-hover:bg-blue-500 transition">
+            <!-- Inline SVG Bus Icon -->
+            <svg class="w-6 h-6 text-white" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M8 7h8m-8 4h8m-4 4v2m-5 0h10a2 2 0 002-2V7a4 4 0 00-4-4H9a4 4 0 00-4 4v8a2 2 0 002 2zm0 0v2a1 1 0 001 1h1a1 1 0 001-1v-2m6 0v2a1 1 0 001 1h1a1 1 0 001-1v-2" />
+            </svg>
+          </div>
+          <div>
+            <span class="text-lg font-extrabold tracking-tight block leading-none">CityTrack</span>
+            <span class="text-[11px] text-slate-400 font-medium tracking-wide">Smart Transit System</span>
+          </div>
+        </a>
+
+        <!-- Desktop Navigation Links -->
+        <nav class="hidden md:flex items-center gap-1 text-sm font-medium">
+          <a href="#home" class="px-3.5 py-2 rounded-lg text-slate-200 hover:text-white hover:bg-slate-800 transition">Home</a>
+          <a href="#live-map" class="px-3.5 py-2 rounded-lg text-slate-200 hover:text-white hover:bg-slate-800 transition">Live Map</a>
+          <a href="#routes" class="px-3.5 py-2 rounded-lg text-slate-200 hover:text-white hover:bg-slate-800 transition">Routes</a>
+          <a href="#search-section" class="px-3.5 py-2 rounded-lg text-slate-200 hover:text-white hover:bg-slate-800 transition">Search</a>
+        </nav>
+
+        <!-- Simulated GPS Status Badge + Mobile Menu Button -->
+        <div class="flex items-center gap-3">
+          <div class="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-full bg-slate-800 border border-slate-700 text-xs font-semibold text-emerald-400">
+            <span class="relative flex h-2.5 w-2.5 gps-pulse">
+              <span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-emerald-500"></span>
+            </span>
+            <span id="headerGpsStatus">Simulated GPS Active</span>
+          </div>
+
+          <button id="mobileMenuBtn" aria-label="Toggle Menu" class="md:hidden p-2 rounded-lg text-slate-300 hover:bg-slate-800 hover:text-white transition">
+            <svg class="w-6 h-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M4 6h16M4 12h16M4 18h16" />
+            </svg>
+          </button>
+        </div>
+      </div>
+    </div>
+
+    <!-- Mobile Navigation Dropdown -->
+    <div id="mobileMenu" class="hidden md:hidden border-t border-slate-800 bg-slate-900 px-4 py-3 space-y-1 text-sm font-medium">
+      <a href="#home" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Home</a>
+      <a href="#live-map" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Live Map</a>
+      <a href="#routes" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Routes</a>
+      <a href="#search-section" class="block px-3 py-2 rounded-lg text-slate-200 hover:bg-slate-800">Search</a>
+    </div>
+  </header>
+
+  <!-- ===================================================================== -->
+  <!-- 2. HERO SECTION & QUICK STATS                                         -->
+  <!-- ===================================================================== -->
+  <section id="home" class="bg-gradient-to-br from-slate-900 via-slate-800 to-blue-950 text-white pt-10 pb-14 border-b border-slate-800">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="grid lg:grid-cols-12 gap-8 items-center">
+        <!-- Hero Text & Quick Search -->
+        <div class="lg:col-span-7 space-y-5">
+          <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-blue-500/15 border border-blue-400/30 text-blue-300 text-xs font-semibold">
+            <span>Demo Mode</span>
+            <span class="w-1 h-1 rounded-full bg-blue-400"></span>
+            <span>No AWS / Backend Required</span>
+          </div>
+          <h1 class="text-3xl sm:text-4xl lg:text-5xl font-extrabold tracking-tight leading-tight">
+            Track Your City Bus <span class="text-blue-400">in Real Time</span>
+          </h1>
+          <p class="text-slate-300 text-base sm:text-lg max-w-2xl leading-relaxed">
+            Monitor live bus locations, view route timelines, check seat occupancy, and get accurate estimated arrival times across the city network.
+          </p>
+
+          <!-- Hero Quick Search Bar -->
+          <div class="pt-2">
+            <div class="relative max-w-xl">
+              <div class="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+                <svg class="w-5 h-5 text-slate-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+                  <path stroke-linecap="round" stroke-linejoin="round" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 105.5 5.5a7.5 7.5 0 0011.15 11.15z" />
+                </svg>
+              </div>
+              <input
+                id="heroSearchInput"
+                type="text"
+                placeholder="Search by Bus ID (B-101), Route, or Stop name..."
+                class="w-full pl-11 pr-28 py-3.5 rounded-xl bg-white text-slate-900 placeholder-slate-400 font-medium shadow-xl focus:outline-none focus:ring-2 focus:ring-blue-500"
+              />
+              <button
+                id="heroSearchBtn"
+                class="absolute right-2 top-2 bottom-2 px-4 rounded-lg bg-blue-600 hover:bg-blue-700 text-white text-sm font-semibold transition"
+              >
+                Track Bus
+              </button>
+            </div>
+            <div class="mt-3 flex flex-wrap gap-2 text-xs text-slate-400">
+              <span>Popular:</span>
+              <button class="quick-chip px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition" data-query="B-101">B-101</button>
+              <button class="quick-chip px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition" data-query="Tech Park">Tech Park</button>
+              <button class="quick-chip px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition" data-query="Airport">Airport</button>
+              <button class="quick-chip px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-200 transition" data-query="University">University</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- Quick Summary Stats Cards -->
+        <div class="lg:col-span-5 grid grid-cols-2 gap-4">
+          <div class="bg-slate-800/70 border border-slate-700/80 rounded-2xl p-5 backdrop-blur">
+            <div class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Active Buses</div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span id="statActiveBuses" class="text-3xl font-extrabold text-white">4</span>
+              <span class="text-xs font-medium text-emerald-400">● Live</span>
+            </div>
+            <div class="mt-1 text-xs text-slate-400">Operating across city</div>
+          </div>
+
+          <div class="bg-slate-800/70 border border-slate-700/80 rounded-2xl p-5 backdrop-blur">
+            <div class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Total Routes</div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span id="statTotalRoutes" class="text-3xl font-extrabold text-white">4</span>
+              <span class="text-xs font-medium text-blue-400">Lines</span>
+            </div>
+            <div class="mt-1 text-xs text-slate-400">Express & Local</div>
+          </div>
+
+          <div class="bg-slate-800/70 border border-slate-700/80 rounded-2xl p-5 backdrop-blur">
+            <div class="text-slate-400 text-xs font-semibold uppercase tracking-wider">On-Time Rate</div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span id="statOnTimeRate" class="text-3xl font-extrabold text-emerald-400">75%</span>
+            </div>
+            <div class="mt-1 text-xs text-slate-400">Updated every second</div>
+          </div>
+
+          <div class="bg-slate-800/70 border border-slate-700/80 rounded-2xl p-5 backdrop-blur">
+            <div class="text-slate-400 text-xs font-semibold uppercase tracking-wider">Stops Covered</div>
+            <div class="mt-2 flex items-baseline gap-2">
+              <span id="statStopsCovered" class="text-3xl font-extrabold text-white">18</span>
+            </div>
+            <div class="mt-1 text-xs text-slate-400">Major hubs & stations</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===================================================================== -->
+  <!-- 3. MAIN DASHBOARD: LIVE SVG MAP + BUS SEARCH & ROUTES                 -->
+  <!-- ===================================================================== -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-10">
+
+    <!-- LIVE MAP & SIMULATION SECTION -->
+    <section id="live-map" class="scroll-mt-20">
+      <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
+        <div>
+          <h2 class="text-2xl font-bold text-slate-900">Live City Bus Map</h2>
+          <p class="text-sm text-slate-500">Click any bus marker to inspect speed, occupancy, next stop, and live ETA.</p>
+        </div>
+
+        <!-- Simulation Controls -->
+        <div class="flex flex-wrap items-center gap-2 bg-white p-2 rounded-xl border border-slate-200 shadow-sm">
+          <button
+            id="toggleSimBtn"
+            class="inline-flex items-center gap-2 px-3.5 py-2 rounded-lg bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
+          >
+            <span id="toggleSimIcon">⏸</span>
+            <span id="toggleSimText">Pause</span>
+          </button>
+
+          <div class="h-6 w-px bg-slate-200 mx-1"></div>
+
+          <span class="text-xs font-semibold text-slate-500 px-1">Speed:</span>
+          <button class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition" data-speed="1">1x</button>
+          <button class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-speed="2">2x</button>
+          <button class="speed-btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition" data-speed="5">5x</button>
+        </div>
+      </div>
+
+      <div class="grid lg:grid-cols-12 gap-6">
+        <!-- Interactive Offline SVG Map Container -->
+        <div class="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden relative flex flex-col">
+          <!-- Map Legend Bar -->
+          <div class="px-4 py-2.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div class="flex flex-wrap items-center gap-3 font-medium text-slate-600">
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-1 rounded-full bg-blue-600 inline-block"></span>R1: Tech Park</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-1 rounded-full bg-emerald-600 inline-block"></span>R2: Airport</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-1 rounded-full bg-amber-500 inline-block"></span>R3: University</span>
+              <span class="inline-flex items-center gap-1.5"><span class="w-3 h-1 rounded-full bg-purple-600 inline-block"></span>R4: Hospital</span>
+            </div>
+            <div class="text-slate-500 font-medium" id="simClockDisplay">12:45:00 PM</div>
+          </div>
+
+          <!-- SVG Map Canvas -->
+          <div class="relative w-full aspect-[16/10] bg-[#eef2f6]">
+            <svg id="cityMapSvg" viewBox="0 0 800 500" class="w-full h-full select-none">
+              <!-- Subtle Background Grid & Parks -->
+              <defs>
+                <pattern id="cityGrid" width="40" height="40" patternUnits="userSpaceOnUse">
+                  <path d="M 40 0 L 0 0 0 40" fill="none" stroke="#e2e8f0" stroke-width="1"/>
+                </pattern>
+              </defs>
+              <rect width="800" height="500" fill="url(#cityGrid)" />
+
+              <!-- Decorative City Zones (Parks & River) -->
+              <path d="M -20 420 Q 180 390 360 440 T 820 410 L 820 520 L -20 520 Z" fill="#dbeafe" opacity="0.7" />
+              <rect x="330" y="190" width="130" height="90" rx="16" fill="#dcfce7" stroke="#bbf7d0" stroke-width="2" />
+              <text x="395" y="238" text-anchor="middle" fill="#15803d" font-size="11" font-weight="600" opacity="0.8">CENTRAL PARK</text>
+
+              <rect x="55" y="45" width="110" height="65" rx="12" fill="#e2e8f0" opacity="0.55" />
+              <text x="110" y="81" text-anchor="middle" fill="#64748b" font-size="10" font-weight="600">WEST DISTRICT</text>
+
+              <rect x="615" y="50" width="125" height="75" rx="12" fill="#e2e8f0" opacity="0.55" />
+              <text x="677" y="92" text-anchor="middle" fill="#64748b" font-size="10" font-weight="600">NORTH TECH HUB</text>
+
+              <!-- City Roads (Clean straight & arterial avenues) -->
+              <g stroke="#cbd5e1" stroke-width="10" stroke-linecap="round" fill="none">
+                <line x1="0" y1="120" x2="800" y2="120" />
+                <line x1="0" y1="260" x2="800" y2="260" />
+                <line x1="0" y1="380" x2="800" y2="380" />
+                <line x1="150" y1="0" x2="150" y2="500" />
+                <line x1="400" y1="0" x2="400" y2="500" />
+                <line x1="650" y1="0" x2="650" y2="500" />
+              </g>
+              <g stroke="#f8fafc" stroke-width="1.5" stroke-dasharray="6,6" fill="none">
+                <line x1="0" y1="120" x2="800" y2="120" />
+                <line x1="0" y1="260" x2="800" y2="260" />
+                <line x1="0" y1="380" x2="800" y2="380" />
+                <line x1="150" y1="0" x2="150" y2="500" />
+                <line x1="400" y1="0" x2="400" y2="500" />
+                <line x1="650" y1="0" x2="650" y2="500" />
+              </g>
+
+              <!-- Dynamic SVG Layers rendered by JavaScript -->
+              <g id="routeLinesLayer"></g>
+              <g id="stopsLayer"></g>
+              <g id="busesLayer"></g>
+            </svg>
+
+            <!-- Floating Selected Bus Info Card (Bottom-Left overlay on Map) -->
+            <div id="mapPopupCard" class="hidden sm:block absolute bottom-3 left-3 w-72 bg-white/95 backdrop-blur-md rounded-xl border border-slate-200 shadow-xl p-4 transition-all">
+              <!-- Populated dynamically by JS -->
+            </div>
+          </div>
+
+          <!-- Mobile Selected Bus Info Card (below map on small screens) -->
+          <div id="mapPopupCardMobile" class="sm:hidden p-4 border-t border-slate-200 bg-white">
+            <!-- Populated dynamically by JS -->
+          </div>
+        </div>
+
+        <!-- Live ETA & Selected Bus Summary Panel -->
+        <div class="lg:col-span-4 flex flex-col gap-4">
+          <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-5 flex-1 flex flex-col">
+            <div class="flex items-center justify-between mb-3">
+              <h3 class="font-bold text-slate-900">Selected Bus ETA</h3>
+              <span id="selectedBusBadge" class="px-2.5 py-1 rounded-full text-xs font-bold bg-blue-100 text-blue-700">B-101</span>
+            </div>
+
+            <!-- Destination Selector for Custom ETA -->
+            <label for="destinationSelect" class="block text-xs font-semibold text-slate-500 mb-1.5">Calculate ETA to Stop:</label>
+            <select
+              id="destinationSelect"
+              class="w-full px-3 py-2 rounded-lg border border-slate-300 text-sm font-medium text-slate-800 bg-slate-50 focus:outline-none focus:ring-2 focus:ring-blue-500 mb-4"
+            ></select>
+
+            <!-- Calculated ETA Card -->
+            <div class="rounded-xl bg-gradient-to-br from-slate-900 to-slate-800 text-white p-4 mb-4">
+              <div class="text-xs text-slate-400 font-medium">Estimated Arrival Time</div>
+              <div class="mt-1 flex items-baseline justify-between">
+                <span id="customEtaMinutes" class="text-3xl font-extrabold text-white">-- min</span>
+                <span id="customEtaClock" class="text-sm font-semibold text-blue-300">--:--</span>
+              </div>
+              <div id="customEtaDetail" class="mt-2 text-xs text-slate-300">Select a bus and stop to calculate</div>
+            </div>
+
+            <!-- Route Progress Timeline inside Right Panel -->
+            <div class="flex items-center justify-between mb-2">
+              <span class="text-xs font-semibold uppercase tracking-wider text-slate-500">Live Route Timeline</span>
+              <span id="timelineRouteName" class="text-xs font-semibold text-blue-600">Route 1</span>
+            </div>
+            <div id="miniRouteTimeline" class="space-y-2.5 overflow-y-auto custom-scroll pr-1 max-h-56">
+              <!-- Populated dynamically by JS -->
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 4. INTERACTIVE BUS SEARCH & LIVE FLEET CARDS                          -->
+    <!-- ===================================================================== -->
+    <section id="search-section" class="scroll-mt-20">
+      <div class="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-5">
+        <div>
+          <h2 class="text-2xl font-bold text-slate-900">Find a Bus</h2>
+          <p class="text-sm text-slate-500">Filter by bus number, route name, stop, or current status.</p>
+        </div>
+
+        <div class="flex flex-col sm:flex-row gap-3 w-full sm:w-auto">
+          <input
+            id="busSearchInput"
+            type="text"
+            placeholder="Search B-101, Airport, Tech Park..."
+            class="w-full sm:w-72 px-4 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <select
+            id="statusFilterSelect"
+            class="px-3.5 py-2.5 rounded-xl border border-slate-300 bg-white text-sm font-medium text-slate-700 focus:outline-none focus:ring-2 focus:ring-blue-500"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="On Time">On Time</option>
+            <option value="Approaching">Approaching</option>
+            <option value="Delayed">Delayed</option>
+          </select>
+        </div>
+      </div>
+
+      <!-- Bus Cards Grid -->
+      <div id="busCardsGrid" class="grid sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <!-- Populated dynamically by JS -->
+      </div>
+    </section>
+
+    <!-- ===================================================================== -->
+    <!-- 5. BUS ROUTES DIRECTORY PANEL                                         -->
+    <!-- ===================================================================== -->
+    <section id="routes" class="scroll-mt-20">
+      <div class="mb-5">
+        <h2 class="text-2xl font-bold text-slate-900">City Bus Routes</h2>
+        <p class="text-sm text-slate-500">Click any route to view its ordered stops, estimated times, and highlight the active bus on the map.</p>
+      </div>
+
+      <div class="grid lg:grid-cols-12 gap-6">
+        <!-- Routes List -->
+        <div id="routesList" class="lg:col-span-5 space-y-3">
+          <!-- Populated dynamically by JS -->
+        </div>
+
+        <!-- Selected Route Detailed Timeline -->
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-slate-200 shadow-sm p-6">
+          <div class="flex flex-wrap items-center justify-between gap-2 pb-4 border-b border-slate-100">
+            <div>
+              <span id="detailRouteBadge" class="inline-block px-2.5 py-0.5 rounded-md text-xs font-bold text-white bg-blue-600 mb-1">Route 1</span>
+              <h3 id="detailRouteTitle" class="text-xl font-bold text-slate-900">Central Station ↔ Tech Park</h3>
+            </div>
+            <div class="text-right">
+              <div class="text-xs text-slate-500 font-medium">Assigned Bus</div>
+              <div id="detailRouteBus" class="text-sm font-bold text-slate-900">B-101</div>
+            </div>
+          </div>
+
+          <div id="detailRouteStops" class="mt-5 space-y-0">
+            <!-- Populated dynamically by JS -->
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- ===================================================================== -->
+  <!-- 6. FOOTER                                                             -->
+  <!-- ===================================================================== -->
+  <footer class="bg-slate-900 text-slate-400 border-t border-slate-800 mt-12">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs">
+      <div class="flex items-center gap-2">
+        <span class="font-bold text-white">CityTrack</span>
+        <span>•</span>
+        <span>Beginner-Friendly City Bus Tracking System (Simulated GPS)</span>
+      </div>
+      <div>Built with HTML, CSS & JavaScript — Ready for AWS IoT / API integration later.</div>
+    </div>
+  </footer>
+
+  <!-- ===================================================================== -->
+  <!-- 7. JAVASCRIPT (easy to move into app.js if you split into 3 files)     -->
+  <!-- ===================================================================== -->
+  <script>
+    /**
+     * =========================================================================
+     * 1. DATA DEFINITIONS (Routes, Stops, Coordinates on 800x500 SVG Map, Buses)
+     * =========================================================================
+     * In a real app, this data would come from a backend API or AWS DynamoDB.
+     */
+    const routesData = [
+      {
+        id: 'R1',
+        name: 'Route 1',
+        title: 'Central Station ↔ Tech Park',
+        color: '#2563eb', // Blue
+        stops: [
+          { id: 'S1', name: 'Central Station', x: 90,  y: 380, distKm: 0.0 },
+          { id: 'S2', name: 'City Mall',       x: 240, y: 380, distKm: 2.1 },
+          { id: 'S3', name: 'Civic Center',    x: 400, y: 260, distKm: 4.5 },
+          { id: 'S4', name: 'Cyber Towers',    x: 560, y: 120, distKm: 7.0 },
+          { id: 'S5', name: 'Tech Park',       x: 710, y: 120, distKm: 9.2 }
+        ]
+      },
+      {
+        id: 'R2',
+        name: 'Route 2',
+        title: 'Airport ↔ City Center',
+        color: '#059669', // Emerald
+        stops: [
+          { id: 'S6', name: 'Airport Terminal', x: 90,  y: 120, distKm: 0.0 },
+          { id: 'S7', name: 'Express Gate',     x: 250, y: 120, distKm: 3.0 },
+          { id: 'S8', name: 'North Plaza',      x: 400, y: 120, distKm: 5.2 },
+          { id: 'S3', name: 'Civic Center',     x: 400, y: 260, distKm: 7.6 },
+          { id: 'S9', name: 'City Center',      x: 400, y: 380, distKm: 9.8 }
+        ]
+      },
+      {
+        id: 'R3',
+        name: 'Route 3',
+        title: 'University ↔ Market Square',
+        color: '#d97706', // Amber
+        stops: [
+          { id: 'S10', name: 'University Gate', x: 150, y: 260, distKm: 0.0 },
+          { id: 'S11', name: 'Library Road',    x: 270, y: 260, distKm: 1.8 },
+          { id: 'S3',  name: 'Civic Center',    x: 400, y: 260, distKm: 3.9 },
+          { id: 'S12', name: 'Grand Avenue',    x: 550, y: 260, distKm: 6.1 },
+          { id: 'S13', name: 'Market Square',   x: 700, y: 260, distKm: 8.4 }
+        ]
+      },
+      {
+        id: 'R4',
+        name: 'Route 4',
+        title: 'Railway Colony ↔ Hospital Hub',
+        color: '#7c3aed', // Purple
+        stops: [
+          { id: 'S14', name: 'Railway Colony',  x: 150, y: 450, distKm: 0.0 },
+          { id: 'S15', name: 'South Bridge',    x: 320, y: 380, distKm: 2.5 },
+          { id: 'S16', name: 'Metro Junction',  x: 510, y: 380, distKm: 5.0 },
+          { id: 'S17', name: 'East Gardens',    x: 650, y: 320, distKm: 7.2 },
+          { id: 'S18', name: 'Hospital Hub',    x: 650, y: 180, distKm: 9.6 }
+        ]
+      }
+    ];
+
+    /**
+     * Live state of each simulated bus.
+     * segmentIndex: which pair of stops the bus is currently between
+     * progress: 0.0 to 1.0 along the current segment
+     * direction: 1 (forward) or -1 (reverse return trip)
+     */
+    const busesState = [
+      {
+        id: 'B-101',
+        routeId: 'R1',
+        segmentIndex: 0,
+        progress: 0.35,
+        direction: 1,
+        speedKmh: 34,
+        baseSpeed: 34,
+        occupancy: 'Medium',
+        status: 'On Time',
+        x: 0, y: 0
+      },
+      {
+        id: 'B-202',
+        routeId: 'R2',
+        segmentIndex: 1,
+        progress: 0.55,
+        direction: 1,
+        speedKmh: 42,
+        baseSpeed: 42,
+        occupancy: 'Low',
+        status: 'On Time',
+        x: 0, y: 0
+      },
+      {
+        id: 'B-303',
+        routeId: 'R3',
+        segmentIndex: 2,
+        progress: 0.82,
+        direction: -1,
+        speedKmh: 22,
+        baseSpeed: 28,
+        occupancy: 'High',
+        status: 'Delayed',
+        x: 0, y: 0
+      },
+      {
+        id: 'B-404',
+        routeId: 'R4',
+        segmentIndex: 0,
+        progress: 0.72,
+        direction: 1,
+        speedKmh: 30,
+        baseSpeed: 32,
+        occupancy: 'Medium',
+        status: 'Approaching',
+        x: 0, y: 0
+      }
+    ];
+
+    // App UI State
+    let selectedBusId = 'B-101';
+    let selectedRouteId = 'R1';
+    let selectedDestStopIndex = 4; // Default last stop on route
+    let isSimPlaying = true;
+    let simSpeedMultiplier = 1;
+    let simInterval = null;
+
+    // SVG namespace helper
+    const SVG_NS = 'http://www.w3.org/2000/svg';
+
+    /**
+     * =========================================================================
+     * 2. HELPER FUNCTIONS
+     * =========================================================================
+     */
+    function getRouteById(routeId) {
+      return routesData.find(r => r.id === routeId);
+    }
+
+    function getBusById(busId) {
+      return busesState.find(b => b.id === busId);
+    }
+
+    function getBusPositionInfo(bus) {
+      const route = getRouteById(bus.routeId);
+      const stops = route.stops;
+      const fromIdx = bus.direction === 1 ? bus.segmentIndex : bus.segmentIndex + 1;
+      const toIdx = bus.direction === 1 ? bus.segmentIndex + 1 : bus.segmentIndex;
+
+      const currentStop = stops[fromIdx];
+      const nextStop = stops[toIdx];
+
+      // Segment distance in km
+      const segDistKm = Math.max(0.5, Math.abs(stops[bus.segmentIndex + 1].distKm - stops[bus.segmentIndex].distKm));
+      const remainingDistKm = bus.direction === 1
+        ? segDistKm * (1 - bus.progress)
+        : segDistKm * bus.progress;
+
+      // ETA to next stop in minutes (speed in km/h -> km/min = speed/60)
+      const etaNextMin = Math.max(1, Math.round((remainingDistKm / Math.max(10, bus.speedKmh)) * 60));
+
+      return {
+        route,
+        currentStop,
+        nextStop,
+        fromIdx,
+        toIdx,
+        remainingDistKm,
+        etaNextMin
+      };
+    }
+
+    /**
+     * Calculates live ETA (minutes & clock time) from bus's current position to a target stop index.
+     */
+    function calculateEtaToStop(bus, targetStopIdx) {
+      const route = getRouteById(bus.routeId);
+      const stops = route.stops;
+      const currentDistKm =
+        stops[bus.segmentIndex].distKm +
+        (stops[bus.segmentIndex + 1].distKm - stops[bus.segmentIndex].distKm) * bus.progress;
+
+      const targetDistKm = stops[targetStopIdx].distKm;
+      const totalRouteDist = stops[stops.length - 1].distKm;
+
+      // Compute travel distance considering bus direction
+      let distanceKm = 0;
+      if (bus.direction === 1) {
+        if (targetDistKm >= currentDistKm) {
+          distanceKm = targetDistKm - currentDistKm;
+        } else {
+          // Go to end of route, turn around, come back
+          distanceKm = (totalRouteDist - currentDistKm) + (totalRouteDist - targetDistKm);
+        }
+      } else {
+        if (targetDistKm <= currentDistKm) {
+          distanceKm = currentDistKm - targetDistKm;
+        } else {
+          // Go to start of route, turn around, go forward
+          distanceKm = currentDistKm + targetDistKm;
+        }
+      }
+
+      const minutes = Math.max(1, Math.round((distanceKm / Math.max(10, bus.speedKmh)) * 60));
+      const arrivalDate = new Date(Date.now() + minutes * 60000);
+      const clockTime = arrivalDate.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+
+      return { minutes, clockTime, distanceKm: distanceKm.toFixed(1) };
+    }
+
+    function getStatusBadgeClasses(status) {
+      if (status === 'On Time') return 'bg-emerald-100 text-emerald-700 border-emerald-200';
+      if (status === 'Approaching') return 'bg-blue-100 text-blue-700 border-blue-200';
+      return 'bg-red-100 text-red-700 border-red-200';
+    }
+
+    function getOccupancyBadgeClasses(occ) {
+      if (occ === 'Low') return 'bg-emerald-50 text-emerald-700';
+      if (occ === 'Medium') return 'bg-amber-50 text-amber-700';
+      return 'bg-rose-50 text-rose-700';
+    }
+
+    /**
+     * =========================================================================
+     * 3. RENDER SVG MAP (Routes, Stops, and Animated Bus Markers)
+     * =========================================================================
+     */
+    function renderStaticMapLayers() {
+      const routeLinesLayer = document.getElementById('routeLinesLayer');
+      const stopsLayer = document.getElementById('stopsLayer');
+      routeLinesLayer.innerHTML = '';
+      stopsLayer.innerHTML = '';
+
+      // Draw each route line
+      routesData.forEach(route => {
+        const pathData = route.stops
+          .map((s, i) => `${i === 0 ? 'M' : 'L'} ${s.x} ${s.y}`)
+          .join(' ');
+
+        const pathEl = document.createElementNS(SVG_NS, 'path');
+        pathEl.setAttribute('d', pathData);
+        pathEl.setAttribute('fill', 'none');
+        pathEl.setAttribute('stroke', route.color);
+        pathEl.setAttribute('stroke-width', route.id === selectedRouteId ? '6' : '3.5');
+        pathEl.setAttribute('stroke-opacity', route.id === selectedRouteId ? '0.95' : '0.45');
+        pathEl.setAttribute('stroke-linecap', 'round');
+        pathEl.setAttribute('stroke-linejoin', 'round');
+        routeLinesLayer.appendChild(pathEl);
+      });
+
+      // Draw unique stops with clean labels
+      const renderedStops = new Set();
+      routesData.forEach(route => {
+        route.stops.forEach(stop => {
+          const key = `${stop.x}-${stop.y}`;
+          if (renderedStops.has(key)) return;
+          renderedStops.add(key);
+
+          const g = document.createElementNS(SVG_NS, 'g');
+
+          const circle = document.createElementNS(SVG_NS, 'circle');
+          circle.setAttribute('cx', stop.x);
+          circle.setAttribute('cy', stop.y);
+          circle.setAttribute('r', '5.5');
+          circle.setAttribute('fill', '#ffffff');
+          circle.setAttribute('stroke', '#334155');
+          circle.setAttribute('stroke-width', '2.5');
+          g.appendChild(circle);
+
+          const label = document.createElementNS(SVG_NS, 'text');
+          label.setAttribute('x', stop.x);
+          label.setAttribute('y', stop.y - 11);
+          label.setAttribute('text-anchor', 'middle');
+          label.setAttribute('fill', '#1e293b');
+          label.setAttribute('font-size', '10');
+          label.setAttribute('font-weight', '700');
+          label.textContent = stop.name;
+          g.appendChild(label);
+
+          stopsLayer.appendChild(g);
+        });
+      });
+    }
+
+    function updateBusPositionsAndRenderMarkers() {
+      const busesLayer = document.getElementById('busesLayer');
+      busesLayer.innerHTML = '';
+
+      busesState.forEach(bus => {
+        const route = getRouteById(bus.routeId);
+        const sA = route.stops[bus.segmentIndex];
+        const sB = route.stops[bus.segmentIndex + 1];
+
+        // Linear interpolation between stops
+        bus.x = sA.x + (sB.x - sA.x) * bus.progress;
+        bus.y = sA.y + (sB.y - sA.y) * bus.progress;
+
+        const isSelected = bus.id === selectedBusId;
+
+        const g = document.createElementNS(SVG_NS, 'g');
+        g.setAttribute('class', `bus-marker ${isSelected ? 'selected' : ''}`);
+        g.setAttribute('transform', `translate(${bus.x}, ${bus.y})`);
+        g.addEventListener('click', () => selectBus(bus.id));
+
+        // Halo circle for selected bus
+        const halo = document.createElementNS(SVG_NS, 'circle');
+        halo.setAttribute('class', 'bus-halo');
+        halo.setAttribute('r', isSelected ? '20' : '14');
+        halo.setAttribute('fill', route.color);
+        halo.setAttribute('opacity', isSelected ? '0.28' : '0.0');
+        g.appendChild(halo);
+
+        // Pill badge background
+        const rect = document.createElementNS(SVG_NS, 'rect');
+        rect.setAttribute('x', '-22');
+        rect.setAttribute('y', '-12');
+        rect.setAttribute('width', '44');
+        rect.setAttribute('height', '24');
+        rect.setAttribute('rx', '8');
+        rect.setAttribute('fill', route.color);
+        rect.setAttribute('stroke', '#ffffff');
+        rect.setAttribute('stroke-width', isSelected ? '3' : '2');
+        g.appendChild(rect);
+
+        // Bus ID Label
+        const text = document.createElementNS(SVG_NS, 'text');
+        text.setAttribute('x', '0');
+        text.setAttribute('y', '4');
+        text.setAttribute('text-anchor', 'middle');
+        text.setAttribute('fill', '#ffffff');
+        text.setAttribute('font-size', '10.5');
+        text.setAttribute('font-weight', '800');
+        text.textContent = bus.id;
+        g.appendChild(text);
+
+        busesLayer.appendChild(g);
+      });
+    }
+
+    /**
+     * =========================================================================
+     * 4. RENDER UI PANELS (Popup, ETA Calculator, Search Cards, Route Details)
+     * =========================================================================
+     */
+    function renderMapPopup() {
+      const bus = getBusById(selectedBusId);
+      const info = getBusPositionInfo(bus);
+      const statusCls = getStatusBadgeClasses(bus.status);
+      const occCls = getOccupancyBadgeClasses(bus.occupancy);
+
+      const html = `
+        <div class="flex items-start justify-between gap-2 mb-2">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="text-base font-extrabold text-slate-900">${bus.id}</span>
+              <span class="text-xs font-bold px-2 py-0.5 rounded-md text-white" style="background:${info.route.color}">${info.route.name}</span>
+            </div>
+            <div class="text-xs text-slate-500 font-medium mt-0.5">${info.route.title}</div>
+          </div>
+          <span class="text-[11px] font-bold px-2 py-0.5 rounded-full border ${statusCls}">${bus.status}</span>
+        </div>
+
+        <div class="grid grid-cols-2 gap-2 text-xs mt-3 pt-3 border-t border-slate-100">
+          <div>
+            <div class="text-slate-400">Current Stop</div>
+            <div class="font-semibold text-slate-800 truncate">${info.currentStop.name}</div>
+          </div>
+          <div>
+            <div class="text-slate-400">Next Stop</div>
+            <div class="font-semibold text-slate-800 truncate">${info.nextStop.name}</div>
+          </div>
+          <div>
+            <div class="text-slate-400">Speed</div>
+            <div class="font-bold text-slate-900">${bus.speedKmh} km/h</div>
+          </div>
+          <div>
+            <div class="text-slate-400">ETA Next Stop</div>
+            <div class="font-bold text-blue-600">${info.etaNextMin} min</div>
+          </div>
+        </div>
+
+        <div class="mt-3 flex items-center justify-between text-[11px]">
+          <span class="text-slate-400">Occupancy:</span>
+          <span class="font-semibold px-2 py-0.5 rounded-full ${occCls}">${bus.occupancy}</span>
+        </div>
+      `;
+
+      document.getElementById('mapPopupCard').innerHTML = html;
+      document.getElementById('mapPopupCardMobile').innerHTML = html;
+    }
+
+    function populateDestinationDropdown() {
+      const bus = getBusById(selectedBusId);
+      const route = getRouteById(bus.routeId);
+      const select = document.getElementById('destinationSelect');
+
+      if (selectedDestStopIndex >= route.stops.length) {
+        selectedDestStopIndex = route.stops.length - 1;
+      }
+
+      select.innerHTML = route.stops
+        .map((stop, idx) => `<option value="${idx}" ${idx === selectedDestStopIndex ? 'selected' : ''}>${stop.name} (${stop.distKm} km)</option>`)
+        .join('');
+    }
+
+    function renderEtaPanel() {
+      const bus = getBusById(selectedBusId);
+      const route = getRouteById(bus.routeId);
+      const info = getBusPositionInfo(bus);
+      const eta = calculateEtaToStop(bus, selectedDestStopIndex);
+
+      document.getElementById('selectedBusBadge').textContent = bus.id;
+      document.getElementById('selectedBusBadge').style.backgroundColor = `${route.color}20`;
+      document.getElementById('selectedBusBadge').style.color = route.color;
+
+      document.getElementById('customEtaMinutes').textContent = `${eta.minutes} min`;
+      document.getElementById('customEtaClock').textContent = `Arrives ~${eta.clockTime}`;
+      document.getElementById('customEtaDetail').textContent = `${eta.distanceKm} km to ${route.stops[selectedDestStopIndex].name}`;
+      document.getElementById('timelineRouteName').textContent = route.name;
+
+      // Mini timeline in right panel
+      const timeline = document.getElementById('miniRouteTimeline');
+      timeline.innerHTML = route.stops.map((stop, idx) => {
+        const stopEta = calculateEtaToStop(bus, idx);
+        const isNext = idx === info.toIdx;
+        const isCurrent = idx === info.fromIdx;
+
+        return `
+          <div class="flex items-center justify-between p-2 rounded-lg border ${isNext ? 'border-blue-300 bg-blue-50/70' : 'border-slate-100 bg-slate-50/50'}">
+            <div class="flex items-center gap-2.5 min-w-0">
+              <span class="w-2.5 h-2.5 rounded-full flex-shrink-0" style="background:${isCurrent || isNext ? route.color : '#cbd5e1'}"></span>
+              <div class="min-w-0">
+                <div class="text-xs font-semibold text-slate-800 truncate">${stop.name}</div>
+                <div class="text-[10px] text-slate-500">${isNext ? 'Approaching next' : isCurrent ? 'Last passed' : `${stop.distKm} km mark`}</div>
+              </div>
+            </div>
+            <div class="text-right flex-shrink-0 ml-2">
+              <div class="text-xs font-bold ${isNext ? 'text-blue-700' : 'text-slate-700'}">${stopEta.minutes}m</div>
+              <div class="text-[10px] text-slate-400">${stopEta.clockTime}</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderBusCards() {
+      const query = document.getElementById('busSearchInput').value.trim().toLowerCase();
+      const statusFilter = document.getElementById('statusFilterSelect').value;
+      const grid = document.getElementById('busCardsGrid');
+
+      const filtered = busesState.filter(bus => {
+        const route = getRouteById(bus.routeId);
+        const stopNames = route.stops.map(s => s.name.toLowerCase()).join(' ');
+        const matchesQuery =
+          !query ||
+          bus.id.toLowerCase().includes(query) ||
+          route.name.toLowerCase().includes(query) ||
+          route.title.toLowerCase().includes(query) ||
+          stopNames.includes(query);
+        const matchesStatus = statusFilter === 'ALL' || bus.status === statusFilter;
+        return matchesQuery && matchesStatus;
+      });
+
+      if (filtered.length === 0) {
+        grid.innerHTML = `
+          <div class="col-span-full bg-white rounded-2xl border border-dashed border-slate-300 p-8 text-center">
+            <p class="text-slate-600 font-semibold">No buses matched your search.</p>
+            <p class="text-xs text-slate-400 mt-1">Try searching for B-101, Tech Park, Airport, or University.</p>
+          </div>
+        `;
+        return;
+      }
+
+      grid.innerHTML = filtered.map(bus => {
+        const info = getBusPositionInfo(bus);
+        const isSelected = bus.id === selectedBusId;
+        const statusCls = getStatusBadgeClasses(bus.status);
+        const occCls = getOccupancyBadgeClasses(bus.occupancy);
+
+        return `
+          <button
+            onclick="focusBusFromCard('${bus.id}')"
+            class="text-left bg-white rounded-2xl border-2 p-4 transition-all hover:shadow-md ${isSelected ? 'border-blue-600 shadow-md ring-2 ring-blue-100' : 'border-slate-200 hover:border-slate-300'}"
+          >
+            <div class="flex items-start justify-between gap-2 mb-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="text-lg font-extrabold text-slate-900">${bus.id}</span>
+                  <span class="w-2.5 h-2.5 rounded-full" style="background:${info.route.color}"></span>
+                </div>
+                <div class="text-xs font-medium text-slate-500">${info.route.name} • ${info.route.title}</div>
+              </div>
+              <span class="text-[11px] font-bold px-2 py-0.5 rounded-full border ${statusCls} flex-shrink-0">${bus.status}</span>
+            </div>
+
+            <div class="mt-3 pt-3 border-t border-slate-100 space-y-1.5 text-xs">
+              <div class="flex justify-between">
+                <span class="text-slate-500">Next Stop</span>
+                <span class="font-semibold text-slate-800">${info.nextStop.name}</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-500">Speed</span>
+                <span class="font-semibold text-slate-800">${bus.speedKmh} km/h</span>
+              </div>
+              <div class="flex justify-between">
+                <span class="text-slate-500">Occupancy</span>
+                <span class="font-semibold px-1.5 py-0.5 rounded ${occCls}">${bus.occupancy}</span>
+              </div>
+            </div>
+
+            <div class="mt-3 flex items-center justify-between pt-2.5 border-t border-slate-100">
+              <span class="text-[11px] font-medium text-slate-400">Live ETA</span>
+              <span class="text-sm font-extrabold text-blue-600">${info.etaNextMin} min</span>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderRoutesList() {
+      const container = document.getElementById('routesList');
+      container.innerHTML = routesData.map(route => {
+        const bus = busesState.find(b => b.routeId === route.id);
+        const isActive = route.id === selectedRouteId;
+
+        return `
+          <button
+            onclick="selectRoute('${route.id}')"
+            class="w-full text-left bg-white rounded-2xl border-2 p-4 transition-all hover:shadow-sm ${isActive ? 'route-card-active' : 'border-slate-200 hover:border-slate-300'}"
+          >
+            <div class="flex items-center justify-between gap-3">
+              <div class="flex items-center gap-3">
+                <div class="w-10 h-10 rounded-xl flex items-center justify-center text-white font-extrabold text-xs shadow-sm" style="background:${route.color}">
+                  ${route.id}
+                </div>
+                <div>
+                  <div class="font-bold text-slate-900 text-sm">${route.title}</div>
+                  <div class="text-xs text-slate-500 mt-0.5">${route.stops.length} stops • ${route.stops[route.stops.length - 1].distKm} km</div>
+                </div>
+              </div>
+              <div class="text-right">
+                <div class="text-xs font-bold text-slate-800">${bus.id}</div>
+                <div class="text-[11px] text-emerald-600 font-semibold">${bus.status}</div>
+              </div>
+            </div>
+          </button>
+        `;
+      }).join('');
+    }
+
+    function renderRouteDetail() {
+      const route = getRouteById(selectedRouteId);
+      const bus = busesState.find(b => b.routeId === route.id);
+      const info = getBusPositionInfo(bus);
+
+      document.getElementById('detailRouteBadge').textContent = route.name;
+      document.getElementById('detailRouteBadge').style.backgroundColor = route.color;
+      document.getElementById('detailRouteTitle').textContent = route.title;
+      document.getElementById('detailRouteBus').textContent = `${bus.id} (${bus.speedKmh} km/h)`;
+
+      const stopsContainer = document.getElementById('detailRouteStops');
+      stopsContainer.innerHTML = route.stops.map((stop, idx) => {
+        const eta = calculateEtaToStop(bus, idx);
+        const isLast = idx === route.stops.length - 1;
+        const isNext = idx === info.toIdx;
+        const isCurrent = idx === info.fromIdx;
+
+        return `
+          <div class="flex gap-4">
+            <!-- Timeline Dot & Line -->
+            <div class="flex flex-col items-center">
+              <div class="w-4 h-4 rounded-full border-2 flex items-center justify-center flex-shrink-0 ${isNext || isCurrent ? 'scale-110' : ''}"
+                style="border-color:${route.color}; background:${isCurrent || isNext ? route.color : '#ffffff'}">
+              </div>
+              ${!isLast ? `<div class="w-0.5 flex-1 my-1 min-h-[28px]" style="background:${route.color}40"></div>` : ''}
+            </div>
+
+            <!-- Stop Info -->
+            <div class="flex-1 pb-4 flex items-start justify-between gap-2">
+              <div>
+                <div class="flex items-center gap-2">
+                  <span class="font-bold text-sm text-slate-900">${stop.name}</span>
+                  ${isCurrent ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-slate-800 text-white">Bus Passed</span>` : ''}
+                  ${isNext ? `<span class="text-[10px] font-bold px-2 py-0.5 rounded-full bg-blue-100 text-blue-700">Next Stop</span>` : ''}
+                </div>
+                <div class="text-xs text-slate-500 mt-0.5">Stop ${idx + 1} • ${stop.distKm} km from origin</div>
+              </div>
+              <div class="text-right">
+                <div class="text-sm font-bold text-slate-900">${eta.clockTime}</div>
+                <div class="text-xs font-medium text-blue-600">in ${eta.minutes} min</div>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function updateSummaryStats() {
+      const onTimeCount = busesState.filter(b => b.status !== 'Delayed').length;
+      const rate = Math.round((onTimeCount / busesState.length) * 100);
+      document.getElementById('statOnTimeRate').textContent = `${rate}%`;
+      document.getElementById('simClockDisplay').textContent = new Date().toLocaleTimeString();
+    }
+
+    /**
+     * =========================================================================
+     * 5. SELECTION & INTERACTION HANDLERS
+     * =========================================================================
+     */
+    function selectBus(busId) {
+      selectedBusId = busId;
+      const bus = getBusById(busId);
+      selectedRouteId = bus.routeId;
+
+      populateDestinationDropdown();
+      renderStaticMapLayers();
+      updateBusPositionsAndRenderMarkers();
+      renderMapPopup();
+      renderEtaPanel();
+      renderBusCards();
+      renderRoutesList();
+      renderRouteDetail();
+    }
+
+    function focusBusFromCard(busId) {
+      selectBus(busId);
+      document.getElementById('live-map').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+
+    function selectRoute(routeId) {
+      selectedRouteId = routeId;
+      const bus = busesState.find(b => b.routeId === routeId);
+      if (bus) {
+        selectedBusId = bus.id;
+      }
+      populateDestinationDropdown();
+      renderStaticMapLayers();
+      updateBusPositionsAndRenderMarkers();
+      renderMapPopup();
+      renderEtaPanel();
+      renderBusCards();
+      renderRoutesList();
+      renderRouteDetail();
+    }
+
+    /**
+     * =========================================================================
+     * 6. SIMULATED GPS LOOP (Moves buses smoothly along their route segments)
+     * =========================================================================
+     */
+    function simulationStep() {
+      if (!isSimPlaying) return;
+
+      const stepSize = 0.025 * simSpeedMultiplier;
+
+      busesState.forEach(bus => {
+        const route = getRouteById(bus.routeId);
+        const maxSeg = route.stops.length - 2;
+
+        bus.progress += stepSize * bus.direction;
+
+        // Handle stop arrival & turnaround at endpoints
+        if (bus.progress >= 1) {
+          if (bus.segmentIndex < maxSeg) {
+            bus.segmentIndex += 1;
+            bus.progress = 0;
+          } else {
+            bus.progress = 1;
+            bus.direction = -1; // Reverse direction at last stop
+          }
+        } else if (bus.progress <= 0) {
+          if (bus.segmentIndex > 0) {
+            bus.segmentIndex -= 1;
+            bus.progress = 1;
+          } else {
+            bus.progress = 0;
+            bus.direction = 1; // Forward again at first stop
+          }
+        }
+
+        // Subtle realistic speed fluctuation
+        const jitter = Math.floor(Math.random() * 5) - 2;
+        bus.speedKmh = Math.max(18, Math.min(50, bus.baseSpeed + jitter));
+
+        // Update status dynamically based on proximity to stop
+        if (bus.progress > 0.8 || (bus.direction === -1 && bus.progress < 0.2)) {
+          bus.status = 'Approaching';
+        } else if (bus.id === 'B-303' && bus.speedKmh < 29) {
+          bus.status = 'Delayed';
+        } else {
+          bus.status = 'On Time';
+        }
+      });
+
+      // Re-render live elements
+      updateBusPositionsAndRenderMarkers();
+      renderMapPopup();
+      renderEtaPanel();
+      renderBusCards();
+      renderRouteDetail();
+      updateSummaryStats();
+    }
+
+    function startSimulation() {
+      if (simInterval) clearInterval(simInterval);
+      simInterval = setInterval(simulationStep, 900);
+    }
+
+    /**
+     * =========================================================================
+     * 7. EVENT LISTENERS & INITIALIZATION
+     * =========================================================================
+     */
+    function initEventListeners() {
+      // Mobile nav toggle
+      document.getElementById('mobileMenuBtn').addEventListener('click', () => {
+        document.getElementById('mobileMenu').classList.toggle('hidden');
+      });
+
+      // Hero search sync with main search
+      const heroInput = document.getElementById('heroSearchInput');
+      const mainInput = document.getElementById('busSearchInput');
+
+      document.getElementById('heroSearchBtn').addEventListener('click', () => {
+        mainInput.value = heroInput.value;
+        renderBusCards();
+        document.getElementById('search-section').scrollIntoView({ behavior: 'smooth' });
+      });
+
+      heroInput.addEventListener('keyup', (e) => {
+        if (e.key === 'Enter') {
+          mainInput.value = heroInput.value;
+          renderBusCards();
+          document.getElementById('search-section').scrollIntoView({ behavior: 'smooth' });
+        }
+      });
+
+      // Quick chips in hero section
+      document.querySelectorAll('.quick-chip').forEach(chip => {
+        chip.addEventListener('click', () => {
+          const q = chip.dataset.query;
+          heroInput.value = q;
+          mainInput.value = q;
+          renderBusCards();
+          document.getElementById('search-section').scrollIntoView({ behavior: 'smooth' });
+        });
+      });
+
+      // Main search & status filter
+      mainInput.addEventListener('input', renderBusCards);
+      document.getElementById('statusFilterSelect').addEventListener('change', renderBusCards);
+
+      // Destination dropdown ETA change
+      document.getElementById('destinationSelect').addEventListener('change', (e) => {
+        selectedDestStopIndex = parseInt(e.target.value, 10);
+        renderEtaPanel();
+      });
+
+      // Play / Pause Simulation Toggle
+      document.getElementById('toggleSimBtn').addEventListener('click', () => {
+        isSimPlaying = !isSimPlaying;
+        document.getElementById('toggleSimIcon').textContent = isSimPlaying ? '⏸' : '▶';
+        document.getElementById('toggleSimText').textContent = isSimPlaying ? 'Pause' : 'Play';
+        document.getElementById('headerGpsStatus').textContent = isSimPlaying
+          ? 'Simulated GPS Active'
+          : 'Simulation Paused';
+      });
+
+      // Speed multiplier buttons (1x, 2x, 5x)
+      document.querySelectorAll('.speed-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          simSpeedMultiplier = parseInt(btn.dataset.speed, 10);
+          document.querySelectorAll('.speed-btn').forEach(b => {
+            b.className = 'speed-btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-slate-100 text-slate-700 hover:bg-slate-200 transition';
+          });
+          btn.className = 'speed-btn px-2.5 py-1.5 rounded-lg text-xs font-bold bg-blue-600 text-white transition';
+        });
+      });
+    }
+
+    // Boot application on page load
+    window.addEventListener('DOMContentLoaded', () => {
+      initEventListeners();
+      populateDestinationDropdown();
+      renderStaticMapLayers();
+      updateBusPositionsAndRenderMarkers();
+      renderMapPopup();
+      renderEtaPanel();
+      renderBusCards();
+      renderRoutesList();
+      renderRouteDetail();
+      updateSummaryStats();
+      startSimulation();
+    });
+  </script>
+</body>
+</html>
